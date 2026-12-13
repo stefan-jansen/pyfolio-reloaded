@@ -519,8 +519,8 @@ def rolling_beta(returns, factor_returns, rolling_window=APPROX_BDAYS_PER_MONTH 
         If DataFrame is passed, computes rolling beta for each column.
         This is in the same style as returns.
     rolling_window : int, optional
-        The size of the rolling window, in days, over which to compute
-        beta (default 6 months).
+        The positive number of consecutive strategy observations in each
+        window (default 6 months).
 
     Returns
     -------
@@ -532,6 +532,9 @@ def rolling_beta(returns, factor_returns, rolling_window=APPROX_BDAYS_PER_MONTH 
     See https://en.wikipedia.org/wiki/Beta_(finance) for more details.
     """
 
+    if rolling_window < 1:
+        raise ValueError("rolling_window must be positive")
+
     if factor_returns.ndim > 1:
         # Apply column-wise
         return factor_returns.apply(
@@ -539,10 +542,12 @@ def rolling_beta(returns, factor_returns, rolling_window=APPROX_BDAYS_PER_MONTH 
         )
     else:
         out = pd.Series(index=returns.index, dtype="float64")
-        for beg, end in zip(
-            returns.index[0:-rolling_window], returns.index[rolling_window:]
-        ):
-            out.loc[end] = ep.beta(returns.loc[beg:end], factor_returns.loc[beg:end])
+        factor_returns = factor_returns.reindex(returns.index)
+        for end in range(rolling_window, len(returns) + 1):
+            start = end - rolling_window
+            out.iloc[end - 1] = ep.beta(
+                returns.iloc[start:end], factor_returns.iloc[start:end]
+            )
 
         return out
 
@@ -569,7 +574,8 @@ def rolling_regression(
         Computes rolling beta for each column.
         This is in the same style as returns.
     rolling_window : int, optional
-        The days window over which to compute the beta. Defaults to 6 months.
+        The positive number of nonmissing strategy observations in each
+        window (default 6 months).
     nan_threshold : float, optional
         Skip a window if any factor exceeds this fraction of NaNs, or if
         no rows have observations for all factors.
@@ -580,6 +586,9 @@ def rolling_regression(
         DataFrame containing rolling beta coefficients to SMB, HML and UMD
     """
 
+    if rolling_window < 1:
+        raise ValueError("rolling_window must be positive")
+
     # We need to drop NaNs to regress
     ret_no_na = returns.dropna()
 
@@ -588,10 +597,8 @@ def rolling_regression(
 
     rolling_risk.index.name = "dt"
 
-    for beg, end in zip(
-        ret_no_na.index[:-rolling_window], ret_no_na.index[rolling_window:]
-    ):
-        returns_period = ret_no_na[beg:end]
+    for end in range(rolling_window, len(ret_no_na) + 1):
+        returns_period = ret_no_na.iloc[end - rolling_window : end]
         factor_returns_period = factor_returns.loc[returns_period.index]
 
         if np.all(factor_returns_period.isnull().mean() <= nan_threshold):
@@ -602,8 +609,9 @@ def rolling_regression(
                 factor_returns_period_dnan,
                 returns_period.loc[factor_returns_period_dnan.index],
             )
-            rolling_risk.loc[end, factor_returns.columns] = reg.coef_
-            rolling_risk.loc[end, "alpha"] = reg.intercept_
+            end_date = returns_period.index[-1]
+            rolling_risk.loc[end_date, factor_returns.columns] = reg.coef_
+            rolling_risk.loc[end_date, "alpha"] = reg.intercept_
 
     return rolling_risk
 
