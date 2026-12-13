@@ -19,6 +19,7 @@ import gzip
 from pyfolio.round_trips import (
     extract_round_trips,
     add_closing_transactions,
+    gen_round_trip_stats,
     _groupby_consecutive,
 )
 
@@ -290,6 +291,47 @@ class RoundTripTestCase(TestCase):
 
         transactions_closed = add_closing_transactions(positions, transactions)
         assert_frame_equal(transactions_closed, expected)
+
+    def test_final_day_marks_follow_fills_and_preserve_trade_direction(self):
+        dates = date_range("2024-01-02", periods=3, tz="UTC")
+        earlier_fill = dates[0] + Timedelta(hours=15)
+        final_fill = dates[-1] + Timedelta(hours=15, microseconds=123)
+        transactions = DataFrame(
+            {
+                "symbol": ["B", "C", "A"],
+                "amount": [5, -5, 10],
+                "price": [50.0, 100.0, 100.0],
+            },
+            index=[final_fill, final_fill, earlier_fill],
+        )
+        positions = DataFrame(
+            {
+                "A": [1000.0, 1050.0, 1100.0],
+                "B": [0.0, 0.0, 260.0],
+                "C": [0.0, 0.0, -480.0],
+                "cash": [0.0, 0.0, 250.0],
+            },
+            index=dates,
+        )
+
+        closed = add_closing_transactions(positions, transactions)
+        trades = extract_round_trips(closed, portfolio_value=Series(1000.0, dates))
+        by_symbol = trades.set_index("symbol")
+
+        self.assertEqual(
+            by_symbol["long"].to_dict(), {"A": True, "B": True, "C": False}
+        )
+        self.assertEqual(by_symbol.loc["B", "open_dt"], final_fill)
+        self.assertEqual(by_symbol.loc["C", "open_dt"], final_fill)
+        self.assertTrue(by_symbol["close_dt"].gt(final_fill).all())
+        self.assertAlmostEqual(by_symbol.loc["B", "rt_returns"], 0.04)
+        self.assertAlmostEqual(by_symbol.loc["C", "rt_returns"], 0.04)
+        self.assertAlmostEqual(by_symbol.loc["B", "returns"], 0.01)
+        self.assertAlmostEqual(by_symbol.loc["C", "returns"], 0.02)
+        totals = gen_round_trip_stats(trades)["pnl"].loc["Total profit"].to_dict()
+        self.assertEqual(
+            totals, {"All trades": 130.0, "Short trades": 20.0, "Long trades": 110.0}
+        )
 
     def test_txn_pnl_matches_round_trip_pnl(self):
         __location__ = os.path.realpath(
