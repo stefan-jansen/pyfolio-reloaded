@@ -265,15 +265,9 @@ def extract_round_trips(transactions, portfolio_value=None):
             date=portfolio_value.index
         )
 
-        roundtrips["date"] = roundtrips.close_dt.apply(
-            lambda x: x.replace(hour=0, minute=0, second=0)
-        )
+        roundtrips["date"] = roundtrips.close_dt.dt.normalize()
 
-        tmp = (
-            roundtrips.set_index("date")
-            .join(pv.set_index("date"), lsuffix="_")
-            .reset_index()
-        )
+        tmp = roundtrips.set_index("date").join(pv.set_index("date")).reset_index()
 
         roundtrips["returns"] = tmp.pnl / tmp.portfolio_value
         roundtrips = roundtrips.drop("date", axis="columns")
@@ -285,7 +279,8 @@ def add_closing_transactions(positions, transactions):
     """
     Appends transactions that close out all positions at the end of
     the timespan covered by positions data. Utilizes pricing information
-    in the positions DataFrame to determine closing price.
+    in the positions DataFrame to determine closing price. The closing
+    transactions are timestamped after the final position label and every fill.
 
     Parameters
     ----------
@@ -305,9 +300,11 @@ def add_closing_transactions(positions, transactions):
 
     pos_at_end = positions.drop("cash", axis=1).iloc[-1]
     open_pos = pos_at_end.replace(0, np.nan).dropna()
-    # Add closing round_trips one second after the close to be sure
-    # they don't conflict with other round_trips executed at that time.
+    # Daily positions can be labeled at midnight before the final day's fills.
     end_dt = open_pos.name + pd.Timedelta(seconds=1)
+    last_fill = transactions.index.max()
+    if pd.notna(last_fill) and last_fill >= end_dt:
+        end_dt = last_fill + pd.Timedelta(nanoseconds=1)
 
     for sym, ending_val in open_pos.items():
         txn_sym = transactions[transactions.symbol == sym]

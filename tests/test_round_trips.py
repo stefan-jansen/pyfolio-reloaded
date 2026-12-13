@@ -1,7 +1,9 @@
 from parameterized import parameterized
 
 from unittest import TestCase
+from unittest.mock import patch
 
+import matplotlib.pyplot as plt
 from pandas import (
     Series,
     DataFrame,
@@ -19,8 +21,10 @@ import gzip
 from pyfolio.round_trips import (
     extract_round_trips,
     add_closing_transactions,
+    gen_round_trip_stats,
     _groupby_consecutive,
 )
+from pyfolio.tears import create_round_trip_tear_sheet
 
 
 class RoundTripTestCase(TestCase):
@@ -290,6 +294,100 @@ class RoundTripTestCase(TestCase):
 
         transactions_closed = add_closing_transactions(positions, transactions)
         assert_frame_equal(transactions_closed, expected)
+
+    def test_final_day_marks_follow_fills_and_preserve_trade_direction(self):
+        dates = date_range("2024-01-02", periods=3, tz="UTC")
+        earlier_fill = dates[0] + Timedelta(hours=15)
+        final_fill = dates[-1] + Timedelta(hours=15, microseconds=123)
+        transactions = DataFrame(
+            {
+                "symbol": ["B", "C", "A"],
+                "amount": [5, -5, 10],
+                "price": [50.0, 100.0, 100.0],
+            },
+            index=[final_fill, final_fill, earlier_fill],
+        )
+        positions = DataFrame(
+            {
+                "A": [1000.0, 1050.0, 1100.0],
+                "B": [0.0, 0.0, 260.0],
+                "C": [0.0, 0.0, -480.0],
+                "cash": [0.0, 0.0, 250.0],
+            },
+            index=dates,
+        )
+
+        closed = add_closing_transactions(positions, transactions)
+        trades = extract_round_trips(closed, portfolio_value=Series(1000.0, dates))
+        by_symbol = trades.set_index("symbol")
+
+        self.assertEqual(
+            by_symbol["long"].to_dict(), {"A": True, "B": True, "C": False}
+        )
+        self.assertEqual(by_symbol.loc["B", "open_dt"], final_fill)
+        self.assertEqual(by_symbol.loc["C", "open_dt"], final_fill)
+        self.assertTrue(by_symbol["close_dt"].gt(final_fill).all())
+        self.assertAlmostEqual(by_symbol.loc["B", "rt_returns"], 0.04)
+        self.assertAlmostEqual(by_symbol.loc["C", "rt_returns"], 0.04)
+        self.assertAlmostEqual(by_symbol.loc["B", "returns"], 0.01)
+        self.assertAlmostEqual(by_symbol.loc["C", "returns"], 0.02)
+        totals = gen_round_trip_stats(trades)["pnl"].loc["Total profit"].to_dict()
+        self.assertEqual(
+            totals, {"All trades": 130.0, "Short trades": 20.0, "Long trades": 110.0}
+        )
+
+    @parameterized.expand([("all_wins", 1), ("all_losses", -1)])
+    def test_round_trip_report_renders_when_only_one_outcome_occurs(self, _, sign):
+        dates = date_range("2024-01-02", periods=3, tz="UTC")
+        fills = DataFrame(
+            {
+                "symbol": list("ABCDE"),
+                "amount": [10, 5, -5, 4, -3],
+                "price": [100.0, 50.0, 100.0, 50.0, 100.0],
+            },
+            index=[dates[0] + Timedelta(hours=15)]
+            + [dates[-1] + Timedelta(hours=15)] * 4,
+        )
+        positions = DataFrame(
+            {
+                "A": [1000.0, 1050.0, 1000.0 + sign * 100],
+                "B": [0.0, 0.0, 250.0 + sign * 10],
+                "C": [0.0, 0.0, -500.0 + sign * 20],
+                "D": [0.0, 0.0, 200.0 + sign * 12],
+                "E": [0.0, 0.0, -300.0 + sign * 9],
+                "cash": [2000.0] * 3,
+            },
+            index=dates,
+        )
+        self.addCleanup(plt.close, "all")
+
+        with patch("pyfolio.round_trips.print_table") as print_table:
+            figure = create_round_trip_tear_sheet(
+                Series(0.0, dates),
+                positions,
+                fills,
+                estimate_intraday=False,
+                return_fig=True,
+            )
+
+        figure.canvas.draw()
+        self.assertEqual(len(figure.axes), 5)
+        probability_axis = figure.axes[1]
+        self.assertFalse(probability_axis.lines)
+        self.assertIn("Both", probability_axis.texts[0].get_text())
+        pnl = next(
+            call.args[0]
+            for call in print_table.call_args_list
+            if call.kwargs["name"] == "PnL stats"
+        )
+        self.assertEqual(
+            pnl.loc["Total profit"].to_dict(),
+            {
+                "All trades": sign * 151,
+                "Short trades": sign * 29,
+                "Long trades": sign * 122,
+            },
+        )
 
     def test_txn_pnl_matches_round_trip_pnl(self):
         __location__ = os.path.realpath(
