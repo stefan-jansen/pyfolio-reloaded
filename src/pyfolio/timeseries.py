@@ -760,8 +760,9 @@ def perf_stats_bootstrap(returns, factor_returns=None, return_stats=True, **kwar
     factor_returns : pd.Series, optional
         Daily noncumulative returns of the benchmark factor to which betas are
         computed. Usually a benchmark such as market returns.
-        This is in the same style as returns.
-        If None, do not compute alpha, beta, and information ratio.
+        Alpha and beta resample complete strategy and benchmark pairs matched by
+        index. If there are no complete pairs, their statistics are NaN.
+        If None, do not compute alpha or beta.
     return_stats : boolean (optional)
         If True, returns a DataFrame of mean, median, 5 and 95 percentiles
         for each perf metric.
@@ -815,9 +816,9 @@ def calc_bootstrap(func, returns, *args, **kwargs):
         Daily returns of the strategy, noncumulative.
         See full explanation in tears.create_full_tear_sheet.
     factor_returns : pd.Series, optional
-        Daily noncumulative returns of the benchmark factor to which betas are
-        computed. Usually a benchmark such as market returns.
-        This is in the same style as returns.
+        Daily noncumulative benchmark returns. Both series are resampled as
+        pairs matched by index. Pairs with a missing value are excluded.
+        If there are no complete pairs, all samples are NaN.
     n_samples : int, optional
         Number of bootstrap samples to draw. Default is 1000.
         Increasing this will lead to more stable / accurate estimates.
@@ -829,10 +830,16 @@ def calc_bootstrap(func, returns, *args, **kwargs):
     """
 
     n_samples = kwargs.pop("n_samples", 1000)
-    out = np.empty(n_samples)
-
     factor_returns = kwargs.pop("factor_returns", None)
+    if factor_returns is not None:
+        factor_returns = factor_returns.reindex(returns.index)
+        complete = returns.notna() & factor_returns.notna()
+        returns = returns[complete]
+        factor_returns = factor_returns[complete]
+        if returns.empty:
+            return np.full(n_samples, np.nan)
 
+    out = np.empty(n_samples)
     for i in range(n_samples):
         idx = np.random.randint(len(returns), size=len(returns))
         returns_i = returns.iloc[idx].reset_index(drop=True)
