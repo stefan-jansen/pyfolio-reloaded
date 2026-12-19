@@ -155,9 +155,7 @@ def perf_attrib(
         pos_in_dollars=pos_in_dollars,
     )
 
-    # Note that we convert positions to percentages *after* the checks
-    # above, since get_turnover() expects positions in dollars.
-    positions = _stack_positions(positions, pos_in_dollars=pos_in_dollars)
+    positions = _stack_positions(positions, pos_in_dollars=False)
 
     return ep.perf_attrib(returns, positions, factor_returns, factor_loadings)
 
@@ -543,8 +541,7 @@ def _align_and_warn(
     pos_in_dollars=True,
 ):
     """
-    Make sure that all inputs have matching dates and tickers,
-    and raise warnings if necessary.
+    Align inputs, warn about missing coverage and return covered position weights.
     """
     missing_stocks = positions.columns.difference(
         factor_loadings.index.get_level_values(1).unique()
@@ -602,8 +599,6 @@ def _align_and_warn(
 
         warnings.warn(missing_stocks_warning_msg)
 
-        positions = positions.drop(missing_stocks, axis="columns", errors="ignore")
-
     missing_factor_loadings_index = positions.index.difference(
         factor_loadings.index.get_level_values(0).unique()
     )
@@ -634,7 +629,10 @@ def _align_and_warn(
         )
 
     if transactions is not None and pos_in_dollars:
-        turnover = get_turnover(positions, transactions).mean()
+        covered_positions = positions
+        if len(missing_stocks) > 0:
+            covered_positions = positions.drop(missing_stocks, axis="columns")
+        turnover = get_turnover(covered_positions, transactions).mean()
         if turnover > PERF_ATTRIB_TURNOVER_THRESHOLD:
             warning_msg = (
                 "This algorithm has relatively high turnover of its "
@@ -648,6 +646,12 @@ def _align_and_warn(
                 "receive inaccurate performance attribution.\n"
             )
             warnings.warn(warning_msg)
+
+    # Normalize against the full portfolio value before excluding uncovered assets.
+    if pos_in_dollars:
+        positions = get_percent_alloc(positions)
+    if len(missing_stocks) > 0:
+        positions = positions.drop(missing_stocks, axis="columns")
 
     return (returns, positions, factor_returns, factor_loadings)
 
