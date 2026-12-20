@@ -4,6 +4,7 @@ import unittest
 import warnings
 from pathlib import Path
 import empyrical as ep
+import pytest
 from pyfolio.perf_attrib import (
     perf_attrib,
     create_perf_attrib_stats,
@@ -11,6 +12,97 @@ from pyfolio.perf_attrib import (
 )
 
 TEST_DATA = Path(__file__).parent / "test_data"
+
+
+@pytest.mark.parametrize(
+    "holdings, expected_exposure",
+    [
+        ([40.0, 50.0, 10.0], 0.4),
+        ([40.0, -10.0, 70.0], 0.4),
+        ([-20.0, 100.0, 20.0], -0.2),
+    ],
+)
+@pytest.mark.parametrize("pos_in_dollars", [True, False])
+def test_partial_loadings_preserve_portfolio_weights(
+    holdings, expected_exposure, pos_in_dollars
+):
+    """Keep the full NAV with uncovered longs, shorts or zero covered NAV."""
+    dates = pd.date_range("2024-01-02", periods=1, tz="UTC")
+    returns = pd.Series([0.01], index=dates)
+    positions = pd.DataFrame([holdings], index=dates, columns=["A", "B", "cash"])
+    if not pos_in_dollars:
+        positions = positions / 100
+    factor_returns = pd.DataFrame({"size": [0.02]}, index=dates)
+    factor_loadings = pd.DataFrame(
+        {"size": [1.0]},
+        index=pd.MultiIndex.from_product([dates, ["A"]], names=["dt", "ticker"]),
+    )
+    original = positions.copy(deep=True)
+
+    with pytest.warns(UserWarning, match="missing factor loadings"):
+        exposures, attribution = perf_attrib(
+            returns,
+            positions,
+            factor_returns,
+            factor_loadings,
+            pos_in_dollars=pos_in_dollars,
+        )
+
+    common = expected_exposure * 0.02
+    assert exposures.index.equals(dates)
+    assert attribution.index.equals(dates)
+    assert exposures["size"].iloc[0] == pytest.approx(expected_exposure)
+    assert attribution["size"].iloc[0] == pytest.approx(common)
+    assert attribution["common_returns"].iloc[0] == pytest.approx(common)
+    assert attribution["specific_returns"].iloc[0] == pytest.approx(0.01 - common)
+    assert attribution["total_returns"].iloc[0] == pytest.approx(0.01)
+    pd.testing.assert_frame_equal(positions, original)
+
+
+@pytest.mark.parametrize("trade_value, high_turnover", [(6.0, True), (4.8, False)])
+def test_partial_loadings_preserve_date_truncation_and_turnover_warning(
+    trade_value, high_turnover
+):
+    """Retain date truncation and the covered-dollar turnover threshold."""
+    dates = pd.date_range("2024-01-02", periods=2, tz="UTC")
+    returns = pd.Series([0.01, 0.03], index=dates)
+    positions = pd.DataFrame({"A": 40.0, "B": 50.0, "cash": 10.0}, index=dates)
+    factor_returns = pd.DataFrame({"size": [0.02, 0.03]}, index=dates)
+    factor_loadings = pd.DataFrame(
+        {"size": [1.0]},
+        index=pd.MultiIndex.from_product([dates[:1], ["A"]], names=["dt", "ticker"]),
+    )
+    # The existing warning uses the covered gross book and first-day averaging.
+    # 6 / (40 / 2) = 30%, while 4.8 / (40 / 2) = 24%.
+    transactions = pd.DataFrame(
+        {"amount": [1], "price": [trade_value], "symbol": ["A"]}, index=dates[:1]
+    )
+    originals = [
+        x.copy(deep=True)
+        for x in (returns, positions, factor_returns, factor_loadings, transactions)
+    ]
+
+    with pytest.warns(UserWarning) as caught:
+        exposures, attribution = perf_attrib(
+            returns, positions, factor_returns, factor_loadings, transactions
+        )
+
+    messages = [str(w.message) for w in caught]
+    assert any("missing factor loadings" in msg for msg in messages)
+    assert any("Could not find factor loadings for 1 dates" in msg for msg in messages)
+    assert any("relatively high turnover" in msg for msg in messages) == high_turnover
+    assert exposures.index.equals(dates[:1])
+    assert attribution.index.equals(dates[:1])
+    assert exposures["size"].iloc[0] == pytest.approx(0.4)
+    assert attribution["common_returns"].iloc[0] == pytest.approx(0.008)
+    assert attribution["specific_returns"].iloc[0] == pytest.approx(0.002)
+    for actual, expected in zip(
+        (returns, positions, factor_returns, factor_loadings, transactions), originals
+    ):
+        if isinstance(actual, pd.Series):
+            pd.testing.assert_series_equal(actual, expected)
+        else:
+            pd.testing.assert_frame_equal(actual, expected)
 
 
 def _empyrical_compat_perf_attrib_result(index, columns, data):
