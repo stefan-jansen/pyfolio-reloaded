@@ -9,6 +9,8 @@ from unittest import TestCase
 
 import matplotlib
 import matplotlib.pyplot as plt
+import pandas as pd
+from numpy.testing import assert_allclose
 from pandas import read_csv
 from parameterized import parameterized
 
@@ -169,6 +171,85 @@ class PositionsTestCase(TestCase):
     @cleanup
     def test_create_position_tear_sheet_breakdown(self, kwargs):
         create_position_tear_sheet(self.test_returns, self.test_pos, **kwargs)
+
+    @parameterized.expand(
+        [
+            (
+                "short",
+                {"Hedge": "Utilities"},
+                {"Utilities": [-0.2, -0.1, -1 / 6, -0.05]},
+            ),
+            ("long", {"Long": "Utilities"}, {"Utilities": [0, 0.4, 1 / 3, 0.15]}),
+            (
+                "offsetting",
+                pd.Series({"Hedge": "Utilities", "Long": "Utilities"}),
+                {"Utilities": [-0.2, 0.3, 1 / 6, 0.1]},
+            ),
+            (
+                "complete",
+                {"Hedge": "Utilities", "Long": "Utilities", "Core": "Other"},
+                {"Utilities": [-0.2, 0.3, 1 / 6, 0.1], "Other": [1.2, 0.5, -1 / 6, 0]},
+            ),
+            ("empty", {}, {}),
+        ]
+    )
+    @cleanup
+    def test_sector_allocations_use_full_portfolio_value(self, name, mapping, expected):
+        """Missing sector labels must not change weights of the known holdings."""
+        dates = pd.bdate_range("2024-01-02", periods=8, tz="UTC")
+        returns = pd.Series(
+            [0.01, -0.02, 0.03, -0.04, 0.02, 0.01, -0.01, 0.02], index=dates
+        )
+        # NAV is 1000, 1000, 1200, 2000 on each block of four dates.
+        positions = pd.DataFrame(
+            {
+                "Hedge": [-200.0, -100.0, -200.0, -100.0] * 2,
+                "Core": [1200.0, 500.0, -200.0, 0.0] * 2,
+                "Long": [0.0, 400.0, 400.0, 300.0] * 2,
+                "cash": [0.0, 200.0, 1200.0, 1800.0] * 2,
+            },
+            index=dates,
+        )
+        original_positions = positions.copy(deep=True)
+        original_returns = returns.copy(deep=True)
+        original_mapping = mapping.copy()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fig = create_position_tear_sheet(
+                returns,
+                positions,
+                sector_mappings=mapping,
+                estimate_intraday=False,
+                return_fig=True,
+            )
+            fig.canvas.draw()
+
+        sector_axes = [
+            ax
+            for ax in fig.axes
+            if ax.get_title() == "Sector allocation over time"
+        ]
+        assert len(sector_axes) == bool(expected)
+        if expected:
+            lines = {line.get_label(): line for line in sector_axes[0].lines}
+            assert set(lines) == set(expected)
+            for sector, weights in expected.items():
+                # Converted data exposes masked points as NaN for the assertion.
+                assert_allclose(lines[sector].get_ydata(orig=False), weights * 2)
+
+        unmapped = set(positions.columns) - set(mapping.keys()) - {"cash"}
+        mapping_warnings = [
+            str(w.message) for w in caught if "no sector mapping" in str(w.message)
+        ]
+        assert len(mapping_warnings) == bool(unmapped)
+        if unmapped:
+            assert all(symbol in mapping_warnings[0] for symbol in unmapped)
+        pd.testing.assert_frame_equal(positions, original_positions)
+        pd.testing.assert_series_equal(returns, original_returns)
+        if isinstance(mapping, pd.Series):
+            pd.testing.assert_series_equal(mapping, original_mapping)
+        else:
+            assert mapping == original_mapping
 
     @parameterized.expand(
         [
