@@ -763,7 +763,10 @@ def create_position_tear_sheet(
     if sector_mappings is not None:
         sector_exposures = pos.get_sector_exposures(positions, sector_mappings)
         if len(sector_exposures.columns) > 1:
-            sector_alloc = pos.get_percent_alloc(sector_exposures)
+            # Unmapped holdings are excluded from sectors but still contribute to NAV.
+            sector_alloc = sector_exposures.divide(
+                positions.sum(axis="columns"), axis="rows"
+            )
             sector_alloc = sector_alloc.drop("cash", axis="columns")
             ax_sector_alloc = plt.subplot(gs[6, :], sharex=ax_exposures)
             plotting.plot_sector_allocations(returns, sector_alloc, ax=ax_sector_alloc)
