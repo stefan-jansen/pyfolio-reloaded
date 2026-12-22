@@ -11,20 +11,20 @@
 ![GitHub issues](https://img.shields.io/github/issues/stefan-jansen/pyfolio-reloaded)
 ![Twitter Follow](https://img.shields.io/twitter/follow/ml4trading?style=social)
 
+## Development continues in ML4T Diagnostic
+
+Pyfolio Reloaded is in minimal maintenance: critical bug fixes, security issues and essential
+compatibility updates. New feature work happens in
+[ML4T Diagnostic](https://github.com/ml4t/diagnostic), which covers portfolio and performance
+analysis alongside signal diagnostics and backtest evaluation.
+
+- [Migrating portfolio and performance analysis](https://www.ml4trading.io/docs/diagnostic/user-guide/migration/#pyfolio-portfolio-and-performance-analysis): a runnable portfolio example, and how the two workflows differ
+- [Diagnostic documentation](https://www.ml4trading.io/docs/diagnostic/)
+- [The six ML4T libraries](https://www.ml4trading.io/libraries/): data, feature engineering, models, backtesting, diagnostics and live trading
+
 pyfolio is a Python library for performance and risk analysis of financial portfolios.
 It accepts returns, positions, and transactions from your own backtester, with optional
 integration for [Zipline](https://zipline.ml4trading.io/).
-
-## Maintenance and new development
-
-Pyfolio Reloaded is in minimal maintenance. Further work is limited to critical bug fixes,
-security issues, and essential compatibility updates.
-All new feature development focuses on the current [ML4T libraries](https://www.ml4trading.io/libraries/),
-including [ML4T Diagnostic](https://github.com/ml4t/diagnostic).
-For new projects, we recommend evaluating Diagnostic through its
-[migration guide](https://www.ml4trading.io/docs/diagnostic/user-guide/migration/#pyfolio-portfolio-and-performance-analysis),
-which includes a runnable portfolio example and explains differences between the workflows.
-See the [Diagnostic documentation](https://www.ml4trading.io/docs/diagnostic/) for its supported APIs.
 
 ## Trading Strategy Analysis with pyfolio
 
