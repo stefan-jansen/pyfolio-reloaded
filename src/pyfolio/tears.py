@@ -246,6 +246,7 @@ def create_full_tear_sheet(
                     transactions=transactions,
                     sector_mappings=sector_mappings,
                     estimate_intraday=False,
+                    hide_positions=hide_positions,
                 )
 
             if market_data is not None:
@@ -257,6 +258,7 @@ def create_full_tear_sheet(
                     liquidation_daily_vol_limit=0.2,
                     last_n_days=125,
                     estimate_intraday=False,
+                    hide_positions=hide_positions,
                 )
 
         if factor_returns is not None and factor_loadings is not None:
@@ -893,6 +895,7 @@ def create_round_trip_tear_sheet(
     sector_mappings=None,
     estimate_intraday="infer",
     return_fig=False,
+    hide_positions=False,
 ):
     """
     Generate a number of figures and plots describing the duration,
@@ -920,6 +923,8 @@ def create_round_trip_tear_sheet(
         See description in create_full_tear_sheet.
     return_fig : boolean, optional
         If True, returns the figure that was plotted on.
+    hide_positions : bool, optional
+        If True, omit per-symbol tables and symbol labels on trade lifetimes.
     """
 
     positions = utils.check_intraday(
@@ -942,9 +947,10 @@ def create_round_trip_tear_sheet(
         )
         return
 
-    round_trips.print_round_trip_stats(trades)
+    round_trips.print_round_trip_stats(trades, hide_pos=hide_positions)
 
-    plotting.show_profit_attribution(trades)
+    if not hide_positions:
+        plotting.show_profit_attribution(trades)
 
     if sector_mappings is not None:
         sector_trades = round_trips.apply_sector_mappings_to_round_trips(
@@ -963,6 +969,8 @@ def create_round_trip_tear_sheet(
     ax_pnl_per_round_trip_pct = plt.subplot(gs[2, 1])
 
     plotting.plot_round_trip_lifetimes(trades, ax=ax_trade_lifetimes)
+    if hide_positions:
+        ax_trade_lifetimes.set_yticklabels([])
 
     plotting.plot_prob_profit_trade(trades, ax=ax_prob_profit_trade)
 
@@ -1093,6 +1101,7 @@ def create_capacity_tear_sheet(
     days_to_liquidate_limit=1,
     estimate_intraday="infer",
     return_fig=False,
+    hide_positions=False,
 ):
     """
     Generates a report detailing portfolio size constraints set by
@@ -1132,66 +1141,69 @@ def create_capacity_tear_sheet(
         See description in create_full_tear_sheet.
     return_fig : boolean, optional
         If True, returns the figure that was plotted on.
+    hide_positions : bool, optional
+        If True, omit per-ticker liquidity tables.
     """
 
     positions = utils.check_intraday(
         estimate_intraday, returns, positions, transactions
     )
 
-    print(
-        "Max days to liquidation is computed for each traded name "
-        "assuming a 20% limit on daily bar consumption \n"
-        "and trailing 5 day mean volume as the available bar volume.\n\n"
-        "Tickers with >1 day liquidation time at a"
-        " constant $1m capital base:"
-    )
+    if not hide_positions:
+        print(
+            "Max days to liquidation is computed for each traded name "
+            "assuming a 20% limit on daily bar consumption \n"
+            "and trailing 5 day mean volume as the available bar volume.\n\n"
+            "Tickers with >1 day liquidation time at a"
+            " constant $1m capital base:"
+        )
 
-    max_days_by_ticker = capacity.get_max_days_to_liquidate_by_ticker(
-        positions,
-        market_data,
-        max_bar_consumption=liquidation_daily_vol_limit,
-        capital_base=1e6,
-        mean_volume_window=5,
-    )
-    max_days_by_ticker.index = max_days_by_ticker.index.map(utils.format_asset)
+        max_days_by_ticker = capacity.get_max_days_to_liquidate_by_ticker(
+            positions,
+            market_data,
+            max_bar_consumption=liquidation_daily_vol_limit,
+            capital_base=1e6,
+            mean_volume_window=5,
+        )
+        max_days_by_ticker.index = max_days_by_ticker.index.map(utils.format_asset)
 
-    print("Whole backtest:")
-    utils.print_table(
-        max_days_by_ticker[
-            max_days_by_ticker.days_to_liquidate > days_to_liquidate_limit
-        ]
-    )
+        print("Whole backtest:")
+        utils.print_table(
+            max_days_by_ticker[
+                max_days_by_ticker.days_to_liquidate > days_to_liquidate_limit
+            ]
+        )
 
-    max_days_by_ticker_lnd = capacity.get_max_days_to_liquidate_by_ticker(
-        positions,
-        market_data,
-        max_bar_consumption=liquidation_daily_vol_limit,
-        capital_base=1e6,
-        mean_volume_window=5,
-        last_n_days=last_n_days,
-    )
-    max_days_by_ticker_lnd.index = max_days_by_ticker_lnd.index.map(utils.format_asset)
+        max_days_by_ticker_lnd = capacity.get_max_days_to_liquidate_by_ticker(
+            positions,
+            market_data,
+            max_bar_consumption=liquidation_daily_vol_limit,
+            capital_base=1e6,
+            mean_volume_window=5,
+            last_n_days=last_n_days,
+        )
+        max_days_by_ticker_lnd.index = max_days_by_ticker_lnd.index.map(utils.format_asset)
 
-    print("Last {} trading days:".format(last_n_days))
-    utils.print_table(
-        max_days_by_ticker_lnd[max_days_by_ticker_lnd.days_to_liquidate > 1]
-    )
+        print("Last {} trading days:".format(last_n_days))
+        utils.print_table(
+            max_days_by_ticker_lnd[max_days_by_ticker_lnd.days_to_liquidate > 1]
+        )
 
-    llt = capacity.get_low_liquidity_transactions(transactions, market_data)
-    llt.index = llt.index.map(utils.format_asset)
+        llt = capacity.get_low_liquidity_transactions(transactions, market_data)
+        llt.index = llt.index.map(utils.format_asset)
 
-    print(
-        "Tickers with daily transactions consuming >{}% of daily bar \n"
-        "all backtest:".format(trade_daily_vol_limit * 100)
-    )
-    utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
+        print(
+            "Tickers with daily transactions consuming >{}% of daily bar \n"
+            "all backtest:".format(trade_daily_vol_limit * 100)
+        )
+        utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
 
-    llt = capacity.get_low_liquidity_transactions(
-        transactions, market_data, last_n_days=last_n_days
-    )
+        llt = capacity.get_low_liquidity_transactions(
+            transactions, market_data, last_n_days=last_n_days
+        )
 
-    print("Last {} trading days:".format(last_n_days))
-    utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
+        print("Last {} trading days:".format(last_n_days))
+        utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
 
     bt_starting_capital = positions.iloc[0].sum() / (1 + returns.iloc[0])
     fig, ax_capacity_sweep = plt.subplots(figsize=(14, 6))
