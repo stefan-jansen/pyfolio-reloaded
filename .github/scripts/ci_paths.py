@@ -61,21 +61,31 @@ def changed_paths(event_name, event):
             separator = ".."
         else:
             return None
-        if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+        if not all(
+            re.fullmatch(r"[0-9a-f]{40}", sha) and int(sha, 16) for sha in (base, head)
+        ):
             return None
-        diff = subprocess.check_output(
-            [
-                "git",
-                "diff",
-                "--name-only",
-                "--no-renames",
-                "-z",
-                f"{base}{separator}{head}",
-                "--",
-            ],
-            stderr=subprocess.DEVNULL,
-        )
-        return [path.decode("utf-8") for path in diff.split(b"\0") if path]
+        checkout = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True
+        ).strip()
+        revisions = [f"{base}{separator}{head}"]
+        if checkout != head:
+            if event_name != "pull_request":
+                return None
+            parents = subprocess.check_output(
+                ["git", "show", "-s", "--format=%P", "HEAD"], text=True
+            ).split()
+            if parents != [base, head]:
+                return None
+            revisions.append(f"{base}..{checkout}")
+        paths = set()
+        for revision in revisions:
+            diff = subprocess.check_output(
+                ["git", "diff", "--name-only", "--no-renames", "-z", revision, "--"],
+                stderr=subprocess.DEVNULL,
+            )
+            paths.update(path.decode("utf-8") for path in diff.split(b"\0") if path)
+        return paths or None
     except (KeyError, TypeError, UnicodeDecodeError, subprocess.CalledProcessError):
         return None
 

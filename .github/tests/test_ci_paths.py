@@ -120,3 +120,21 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(
             self.classify(self.commit(), "f" * 40), ("false", "true", "true")
         )
+
+    def test_synthetic_merge_includes_runtime_paths_from_actual_checkout(self):
+        self.git("switch", "-c", "contributor")
+        self.write("README.md", "# Updated")
+        head = self.commit()
+        self.git("switch", "main")
+        self.git("merge", "--no-ff", "--no-commit", "contributor")
+        self.write("pyproject.toml", "[project]\nname = 'unexpected-merge-change'")
+        self.git("add", "-A")
+        self.git("commit", "-m", "Synthetic merge with packaging change")
+        self.assertEqual(self.classify(head), ("false", "true", "true"))
+
+    def test_unexpected_checkout_cannot_skip_platforms(self):
+        self.write("README.md", "# Head")
+        head = self.commit()
+        self.write("README.md", "# Unexpected checkout")
+        self.commit()
+        self.assertEqual(self.classify(head), ("false", "true", "true"))

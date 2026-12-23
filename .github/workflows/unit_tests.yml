@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ml4t/ecosystem
-          ref: ECOSYSTEM_PIN_PENDING
+          ref: 19a357686bb16cd8b1c2ec7366582f5d47136f57
           path: .ecosystem
           persist-credentials: false
       - name: Classify changed paths
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ml4t/ecosystem
-          ref: ECOSYSTEM_PIN_PENDING
+          ref: 19a357686bb16cd8b1c2ec7366582f5d47136f57
           path: .ecosystem
           persist-credentials: false
       - name: Require exactly the applicable jobs
