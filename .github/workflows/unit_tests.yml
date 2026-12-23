@@ -2,48 +2,136 @@ name: Tests
 
 on:
   workflow_dispatch:
-    inputs:
-      minimum_python_only:
-        description: Run only the declared minimum Python version
-        type: boolean
-        default: false
-  schedule:
-    - cron: "0 9 * * 6"
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    name: Unit Tests for ${{ matrix.python-version }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest , windows-latest, macos-latest ]
-        python-version: ${{ fromJSON(inputs.minimum_python_only && '["3.11"]' || '["3.11","3.12","3.13","3.14","3.15"]') }}
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.paths.outputs.docs_only }}
+      platform_sensitive: ${{ steps.native.outputs.platform_sensitive }}
+      dependency_sensitive: ${{ steps.native.outputs.dependency_sensitive }}
     steps:
-      - name: Checkout pyfolio
-        uses: actions/checkout@v7
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ml4t/ecosystem
+          ref: ECOSYSTEM_PIN_PENDING
+          path: .ecosystem
+          persist-credentials: false
+      - name: Classify changed paths
+        id: paths
+        run: python3 .ecosystem/scripts/ci_policy.py classify
+      - name: Identify platform and dependency-sensitive changes
+        id: native
+        run: python3 .github/scripts/ci_paths.py
+        env:
+          DOCS_ONLY: ${{ steps.paths.outputs.docs_only }}
+      - name: Test CI decisions on real Git diffs and failed dependencies
+        run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
 
-      - name: Install pyfolio
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox tox-gh-actions
-          pip install -e '.[test]'
+  docs:
+    name: Documentation
+    uses: ./.github/workflows/docs.yml
 
-      - name: Lint with flake8
-        run: |
-          flake8
+  linux_oldest:
+    name: Linux oldest
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false'
+    uses: ./.github/workflows/tox.yml
+    with:
+      runner: ubuntu-latest
+      python-version: '3.11'
+      tox-env: py311-pandas15-numpy1
+      coverage: true
 
-      - name: Tests with tox & pytest
+  linux_newest:
+    name: Linux newest
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false'
+    uses: ./.github/workflows/tox.yml
+    with:
+      runner: ubuntu-latest
+      python-version: '3.15'
+      tox-env: py315-pandas31-numpylatest
+
+  quality:
+    name: Lint and build
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Lint
+        run: uvx flake8 src tests .github/scripts .github/tests
+      - name: Build wheel and source distribution
         run: |
-          tox
+          uv build --python 3.12
+          uvx twine check dist/*
+  audit:
+    name: Runtime dependency audit
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.dependency_sensitive == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Audit resolved runtime dependencies
+        run: |
+          uv pip compile pyproject.toml --python-version 3.12 --output-file runtime-requirements.txt
+          uvx pip-audit --strict --disable-pip --no-deps -r runtime-requirements.txt
+
+  windows:
+    name: Windows platform tests
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.platform_sensitive == 'true'
+    uses: ./.github/workflows/tox.yml
+    with:
+      runner: windows-latest
+      python-version: '3.15'
+      tox-env: py315-pandas31-numpylatest
+
+  macos:
+    name: macOS platform tests
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.platform_sensitive == 'true'
+    uses: ./.github/workflows/tox.yml
+    with:
+      runner: macos-latest
+      python-version: '3.15'
+      tox-env: py315-pandas31-numpylatest
+
+  decision:
+    name: CI decision
+    if: always()
+    needs: [classify, docs, linux_oldest, linux_newest, quality, windows, macos, audit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ml4t/ecosystem
+          ref: ECOSYSTEM_PIN_PENDING
+          path: .ecosystem
+          persist-credentials: false
+      - name: Require exactly the applicable jobs
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          PLATFORM_SENSITIVE: ${{ needs.classify.outputs.platform_sensitive }}
+          DEPENDENCY_SENSITIVE: ${{ needs.classify.outputs.dependency_sensitive }}
+        run: bash .github/scripts/ci_decision.sh
