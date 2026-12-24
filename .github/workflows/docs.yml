@@ -2,10 +2,7 @@ name: Documentation
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -25,3 +22,5 @@ jobs:
           uv venv --python 3.12
           uv pip install -e '.[docs]'
           uv run --no-sync make -C docs html SPHINXOPTS="-W --keep-going"
+      - name: Validate documentation links
+        run: uv run --no-sync python .github/scripts/check_doc_links.py
