@@ -1,0 +1,35 @@
+name: Scheduled compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 9 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    name: Compatibility (${{ matrix.python-version }} on ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: '3.11'
+          - os: ubuntu-latest
+            python-version: '3.12'
+          - os: ubuntu-latest
+            python-version: '3.13'
+          - os: ubuntu-latest
+            python-version: '3.14'
+          - os: ubuntu-latest
+            python-version: '3.15'
+          - os: windows-latest
+            python-version: '3.15'
+          - os: macos-latest
+            python-version: '3.15'
+    uses: ./.github/workflows/tox.yml
+    with:
+      runner: ${{ matrix.os }}
+      python-version: ${{ matrix.python-version }}

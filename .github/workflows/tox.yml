@@ -1,0 +1,46 @@
+name: Tox checks
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      python-version:
+        type: string
+        required: true
+      tox-env:
+        type: string
+        default: ''
+      coverage:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tox:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install tox
+        run: python -m pip install tox tox-gh-actions
+      - name: Test selected dependency environment with coverage
+        if: inputs.tox-env != '' && inputs.coverage
+        shell: bash
+        env:
+          TOX_ENV: ${{ inputs.tox-env }}
+        run: tox -e "$TOX_ENV"
+      - name: Test selected dependency environment
+        if: inputs.tox-env != '' && !inputs.coverage
+        shell: bash
+        env:
+          TOX_ENV: ${{ inputs.tox-env }}
+        run: tox -e "$TOX_ENV" -x 'testenv.commands=pytest -n 2 {toxinidir}/tests'
+      - name: Test every configured dependency environment for this interpreter
+        if: inputs.tox-env == ''
+        run: tox -x 'testenv.commands=pytest -n 2 {toxinidir}/tests'
