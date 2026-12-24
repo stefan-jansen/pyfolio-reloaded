@@ -18,9 +18,20 @@ regression tests.
 
 Use the native checks in the [test workflow](https://github.com/stefan-jansen/pyfolio-reloaded/blob/main/.github/workflows/unit_tests.yml)
 and [tox configuration](https://github.com/stefan-jansen/pyfolio-reloaded/blob/main/pyproject.toml).
+Pull requests and pushes validate the actual diff. Prose changes run strict documentation and
+link checks; code changes exercise the oldest supported dependency family and newest Python on
+Linux, plus lint and package builds. Dependency or packaging changes also run a strict runtime
+dependency audit and representative Windows and macOS tests. Platform-specific paths may
+require those tests independently. The `CI decision` check requires each applicable job.
+The weekly compatibility workflow runs the full configured tox dependency selection on all
+supported Linux interpreters, plus Windows and macOS on the newest Python. The manual
+`Test Wheels` workflow retains built-artifact qualification across the supported platform matrix.
+
 For documentation, install the `docs` extra and Pandoc, then run
-`uv run --extra docs make -C docs html SPHINXOPTS="-W --keep-going"`.
-The static build preserves notebook outputs; it does not verify notebook execution.
+`uv run --extra docs make -C docs html SPHINXOPTS="-W --keep-going"` and
+`uv run --extra docs python .github/scripts/check_doc_links.py`.
+The link checker reports the exact pre-existing external HTTP failures while rejecting new broken
+links and other errors. The static build preserves notebook outputs; it does not verify notebook execution.
 Report any checks you could not run.
 
 State whether you used AI tools and which parts they helped produce. Review and test your

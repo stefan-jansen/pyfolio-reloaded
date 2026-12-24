@@ -77,7 +77,8 @@ def max_drawdown(returns):
 
     Notes
     -----
-    See https://en.wikipedia.org/wiki/Drawdown_(economics) for more details.
+    See `Drawdown (economics) <https://en.wikipedia.org/wiki/Drawdown_(economics)>`_
+    for more details.
     """
 
     return ep.max_drawdown(returns)
@@ -529,7 +530,7 @@ def rolling_beta(returns, factor_returns, rolling_window=APPROX_BDAYS_PER_MONTH 
 
     Notes
     -----
-    See https://en.wikipedia.org/wiki/Beta_(finance) for more details.
+    See `Beta (finance) <https://en.wikipedia.org/wiki/Beta_(finance)>`_ for more details.
     """
 
     if rolling_window < 1:
@@ -961,7 +962,8 @@ def get_max_drawdown(returns):
 
     Notes
     -----
-    See https://en.wikipedia.org/wiki/Drawdown_(economics) for more details.
+    See `Drawdown (economics) <https://en.wikipedia.org/wiki/Drawdown_(economics)>`_
+    for more details.
     """
 
     returns = returns.copy()
