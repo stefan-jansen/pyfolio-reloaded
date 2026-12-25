@@ -6,9 +6,11 @@ import os
 import warnings
 from contextlib import contextmanager
 from unittest import TestCase
+from unittest.mock import patch
 
 import matplotlib
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from numpy.testing import assert_allclose
 from pandas import read_csv
@@ -129,6 +131,149 @@ class PositionsTestCase(TestCase):
             benchmark_rets=self.test_returns,
             **kwargs,
         )
+
+    @parameterized.expand(
+        [
+            ("liquidation", 1, 1000, "days_to_liquidate"),
+            ("low_liquidity", 10000, 100000, "max_pct_bar_consumed"),
+        ]
+    )
+    @cleanup
+    def test_hidden_full_sheet_omits_symbols(self, name, scale, volume, capacity_column):
+        """The complete report must hide names while keeping aggregate output."""
+        dates = pd.bdate_range("2023-01-03", periods=12, tz="UTC")
+        amount = np.tile([1.0, -1.0], 6) * scale
+        price = np.array(
+            [100, 110, 100, 90, 100, 120, 100, 95, 100, 115, 100, 105]
+        )
+        transactions = pd.DataFrame(
+            {"symbol": "ALPHAHELD", "amount": amount, "price": price},
+            # Capacity's existing native transaction axis convention is "date".
+            index=(dates + pd.Timedelta(hours=12)).rename("date"),
+        )
+        positions = pd.DataFrame(
+            {
+                "ALPHAHELD": 100 * np.cumsum(amount),
+                "cash": 1000 * scale - np.cumsum(amount * price),
+            },
+            index=dates,
+        )
+        returns = positions.sum(axis=1).pct_change().fillna(0)
+        market_data = pd.DataFrame(
+            {"ALPHAHELD": np.tile([100.0, volume], len(dates))},
+            index=pd.MultiIndex.from_product([dates, ["price", "volume"]]),
+        )
+        sector_mappings = {"ALPHAHELD": "Utilities"}
+        original = [
+            v.copy(deep=True) for v in (returns, positions, transactions, market_data)
+        ]
+
+        def render(hide_positions):
+            with patch("pyfolio.utils.display") as display:
+                create_full_tear_sheet(
+                    returns,
+                    positions=positions,
+                    transactions=transactions,
+                    market_data=market_data,
+                    sector_mappings=sector_mappings,
+                    round_trips=True,
+                    estimate_intraday=False,
+                    hide_positions=hide_positions,
+                )
+            tables = [call.args[0].data for call in display.call_args_list]
+            labels = []
+            lifetimes = []
+            sweep = []
+            for number in plt.get_fignums():
+                fig = plt.figure(number)
+                fig.canvas.draw()
+                labels.extend(
+                    label.get_text()
+                    for label in fig.findobj(matplotlib.text.Text)
+                    if label.get_visible()
+                )
+                for ax in fig.axes:
+                    legend = ax.get_legend()
+                    if legend and [t.get_text() for t in legend.get_texts()] == [
+                        "Long",
+                        "Short",
+                    ]:
+                        lifetimes.extend(
+                            (line.get_xdata(orig=False), line.get_ydata(orig=False))
+                            for line in ax.lines
+                        )
+                    if ax.get_title() == "Capital base performance sweep":
+                        sweep.extend(line.get_ydata(orig=False) for line in ax.lines)
+            plt.close("all")
+            return tables, labels, lifetimes, sweep
+
+        visible, visible_labels, visible_lifetimes, visible_sweep = render(False)
+        hidden, hidden_labels, hidden_lifetimes, hidden_sweep = render(True)
+        assert any("ALPHAHELD" in table and capacity_column in table for table in visible)
+        assert any("ALPHAHELD" in label for label in visible_labels)
+        assert not any("ALPHAHELD" in table for table in hidden)
+        assert not any("ALPHAHELD" in label for label in hidden_labels)
+        # Compare the complete retained tables, including sector attribution.
+        expected_tables = [
+            table
+            for table in visible
+            if not any(
+                heading in table
+                for heading in (
+                    "Top 10 ",
+                    "Symbol stats",
+                    "days_to_liquidate",
+                    "max_pct_bar_consumed",
+                )
+            )
+            and not ("Profitability" in table and "ALPHAHELD" in table)
+        ]
+        assert hidden == expected_tables
+        assert any("Profitability" in table and "Utilities" in table for table in hidden)
+        assert "Utilities" in hidden_labels
+        assert len(hidden_lifetimes) == len(visible_lifetimes) == 6
+        for actual, expected in zip(hidden_lifetimes, visible_lifetimes):
+            assert_allclose(actual, expected)
+        assert len(hidden_sweep) == len(visible_sweep) == 1
+        assert len(hidden_sweep[0]) > 0
+        assert_allclose(hidden_sweep[0], visible_sweep[0])
+        pd.testing.assert_series_equal(returns, original[0])
+        for actual, expected in zip((positions, transactions, market_data), original[1:]):
+            pd.testing.assert_frame_equal(actual, expected)
+        assert sector_mappings == {"ALPHAHELD": "Utilities"}
+
+    @cleanup
+    def test_hidden_full_sheet_retains_few_round_trips_fallback(self):
+        dates = pd.bdate_range("2023-01-03", periods=8, tz="UTC")
+        transactions = pd.DataFrame(
+            {
+                "symbol": "ALPHAHELD",
+                "amount": [1.0, -1.0, 1.0, -1.0],
+                "price": [100.0, 110.0, 100.0, 90.0],
+            },
+            index=dates[:4] + pd.Timedelta(hours=12),
+        )
+        positions = pd.DataFrame(
+            {
+                "ALPHAHELD": [100.0, 0.0, 100.0, 0.0] + [0.0] * 4,
+                "cash": [900.0, 1010.0, 910.0, 1000.0] + [1000.0] * 4,
+            },
+            index=dates,
+        )
+        returns = positions.sum(axis=1).pct_change().fillna(0)
+        with patch("pyfolio.utils.display") as display:
+            with self.assertWarnsRegex(UserWarning, "Fewer than 5 round-trip trades"):
+                create_full_tear_sheet(
+                    returns,
+                    positions=positions,
+                    transactions=transactions,
+                    round_trips=True,
+                    estimate_intraday=False,
+                    hide_positions=True,
+                )
+        tables = [call.args[0].data for call in display.call_args_list]
+        assert not any("Symbol stats" in table or "PnL stats" in table for table in tables)
+        assert not any("ALPHAHELD" in table for table in tables)
 
     @parameterized.expand(
         [

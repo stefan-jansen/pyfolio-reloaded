@@ -1222,7 +1222,7 @@ def show_and_plot_top_positions(
 
     df_top_long, df_top_short, df_top_abs = pos.get_top_long_short_abs(positions_alloc)
 
-    if show_and_plot == 1 or show_and_plot == 2:
+    if not hide_positions and show_and_plot in (1, 2):
         utils.print_table(
             pd.DataFrame(df_top_long * 100, columns=["max"]),
             float_format="{0:.2f}%".format,
