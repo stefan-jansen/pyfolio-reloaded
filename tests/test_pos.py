@@ -278,3 +278,22 @@ class PositionsTestCase(TestCase):
     def test_estimate_intraday(self, returns, positions, transactions, expected):
         intraday_pos = estimate_intraday(returns, positions, transactions)
         assert intraday_pos.shape == expected
+
+    def test_estimate_intraday_sums_same_timestamp_fills(self):
+        dates = date_range("2024-01-02", periods=2)
+        returns = Series([0.0, 0.0], index=dates)
+        positions = DataFrame({"AAPL": 0.0, "cash": 10_000.0}, index=dates)
+        opened = Timestamp("2024-01-03 10:00")
+        closed = Timestamp("2024-01-03 15:00")
+
+        # One order for 200 shares, filled in two parts at the same time
+        transactions = DataFrame(
+            {"amount": [100, 100, -200], "price": 10.0, "symbol": "AAPL"},
+            index=[opened, opened, closed],
+        )
+
+        result = estimate_intraday(returns, positions, transactions)
+
+        assert result.index.is_unique
+        assert result.loc[dates[1], "AAPL"] == 2_000.0
+        assert result.loc[dates[1], "cash"] == 8_000.0

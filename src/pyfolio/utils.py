@@ -370,7 +370,7 @@ def estimate_intraday(returns, positions, transactions, EOD_hour=23):
     txn_val["value"] = txn_val.amount * txn_val.price
     txn_val = (
         txn_val.reset_index()
-        .pivot_table(index="date", values="value", columns="symbol")
+        .pivot_table(index="date", values="value", columns="symbol", aggfunc="sum")
         .replace(np.nan, 0)
     )
 
