@@ -260,14 +260,14 @@ def extract_round_trips(transactions, portfolio_value=None):
     roundtrips["duration"] = roundtrips["close_dt"].sub(roundtrips["open_dt"])
 
     if portfolio_value is not None:
-        # Need to normalize so that we can join
         pv = pd.DataFrame(portfolio_value, columns=["portfolio_value"]).assign(
             date=portfolio_value.index
         )
 
         roundtrips["date"] = roundtrips.close_dt.dt.normalize()
 
-        tmp = roundtrips.set_index("date").join(pv.set_index("date")).reset_index()
+        # Keep each trade's index when multiple trades close on the same date.
+        tmp = roundtrips.join(pv.set_index("date"), on="date")
 
         roundtrips["returns"] = tmp.pnl / tmp.portfolio_value
         roundtrips = roundtrips.drop("date", axis="columns")
