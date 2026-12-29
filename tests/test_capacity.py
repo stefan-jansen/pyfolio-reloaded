@@ -155,3 +155,32 @@ class CapacityTestCase(TestCase):
         expected_adj_returns = pd.Series(expected_adj_returns, index=self.dates)
 
         assert_series_equal(adj_returns, expected_adj_returns)
+
+    def test_names_trading_on_the_same_day(self):
+        """Two names trade on the first and the last day, with prices of 1."""
+        transactions = pd.DataFrame(
+            [["A", 100000], ["B", -300000], ["A", -600000], ["B", 500000]],
+            columns=["symbol", "amount"],
+            index=self.dates[[0, 0, 2, 2]],
+        )
+
+        llt = get_low_liquidity_transactions(transactions, self.market_data)
+
+        # A: 0.1m of 1m, then 0.6m of 3m. B: 0.3m of 3m, then 0.5m of 1m.
+        expected = pd.DataFrame(
+            {"date": self.dates[[2, 2]], "max_pct_bar_consumed": [20.0, 50.0]},
+            index=pd.Index(["A", "B"], name="symbol"),
+        )
+        assert_frame_equal(llt, expected, check_dtype=False)
+
+        daily_txn = daily_txns_with_bar_data(transactions, self.market_data)
+        returns = pd.Series(0.0, index=self.dates)
+        adj_returns = apply_slippage_penalty(
+            returns, daily_txn, 1000000, 1000000, impact=1
+        )
+
+        # Penalty per name: share of volume ** 2 * dollars traded.
+        # Day 1: 0.1**2 * 0.1m + 0.1**2 * 0.3m = 4,000 of 1m.
+        # Day 3: 0.2**2 * 0.6m + 0.5**2 * 0.5m = 149,000 of 1m.
+        expected_adj_returns = pd.Series([-0.004, 0.0, -0.149], index=self.dates)
+        assert_series_equal(adj_returns, expected_adj_returns)

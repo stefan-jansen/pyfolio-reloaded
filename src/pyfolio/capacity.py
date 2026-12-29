@@ -39,7 +39,11 @@ def daily_txns_with_bar_data(transactions, market_data):
     txn_daily["price"] = market_data.xs("price", level=1).unstack()
     txn_daily["volume"] = market_data.xs("volume", level=1).unstack()
 
-    txn_daily = txn_daily.reset_index().set_index("date").sort_index().asfreq("D")
+    txn_daily = txn_daily.reset_index().set_index("date").sort_index()
+
+    # A day repeats when several names trade on it, so there is no daily frequency.
+    if txn_daily.index.is_unique:
+        txn_daily = txn_daily.asfreq("D")
 
     return txn_daily
 

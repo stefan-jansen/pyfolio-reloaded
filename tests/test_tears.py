@@ -17,6 +17,7 @@ from pandas import read_csv
 from parameterized import parameterized
 
 from pyfolio.tears import (
+    create_capacity_tear_sheet,
     create_full_tear_sheet,
     create_simple_tear_sheet,
     create_returns_tear_sheet,
@@ -428,4 +429,21 @@ class PositionsTestCase(TestCase):
     def test_create_interesting_times_tear_sheet_breakdown(self, kwargs):
         create_interesting_times_tear_sheet(
             self.test_returns, self.test_returns, **kwargs
+        )
+
+    @cleanup
+    def test_create_capacity_tear_sheet_for_several_names(self):
+        market_data = pd.concat(
+            {
+                "price": self.test_txn.pivot_table(
+                    index=self.test_txn.index.normalize(),
+                    columns="symbol",
+                    values="price",
+                ),
+                "volume": self.test_pos.drop(columns="cash").abs() * 10 + 1000,
+            }
+        ).swaplevel()
+
+        create_capacity_tear_sheet(
+            self.test_returns, self.test_pos, self.test_txn, market_data
         )
