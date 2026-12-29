@@ -273,6 +273,20 @@ def create_full_tear_sheet(
             )
 
 
+def _align_tear_sheet_returns(
+    returns: pd.Series, benchmark_rets: pd.Series | None
+) -> tuple[pd.Series, pd.Series | None]:
+    if returns.empty:
+        raise ValueError("returns must contain at least one observation")
+    if benchmark_rets is None:
+        return returns, None
+
+    returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
+    if returns.empty:
+        raise ValueError("strategy and benchmark must share at least one date")
+    return returns, benchmark_rets.loc[returns.index]
+
+
 @plotting.customize
 def create_simple_tear_sheet(
     returns,
@@ -365,8 +379,7 @@ def create_simple_tear_sheet(
             returns, positions, transactions, slippage
         )
 
-    if benchmark_rets is not None:
-        returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
+    returns, benchmark_rets = _align_tear_sheet_returns(returns, benchmark_rets)
 
     always_sections = 4
     positions_sections = 4 if positions is not None else 0
@@ -540,11 +553,7 @@ def create_returns_tear_sheet(
         If True, returns the figure that was plotted on.
     """
 
-    if benchmark_rets is not None:
-        returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
-
-    if returns.empty:
-        raise ValueError("returns must contain at least one observation")
+    returns, benchmark_rets = _align_tear_sheet_returns(returns, benchmark_rets)
 
     plotting.show_perf_stats(
         returns,
@@ -1031,6 +1040,10 @@ def create_interesting_times_tear_sheet(
         If True, returns the figure that was plotted on.
     """
 
+    if benchmark_rets is not None:
+        returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
+        benchmark_rets = benchmark_rets.loc[returns.index]
+
     rets_interesting = timeseries.extract_interesting_date_ranges(returns, periods)
 
     if not rets_interesting:
@@ -1051,8 +1064,6 @@ def create_interesting_times_tear_sheet(
     )
 
     if benchmark_rets is not None:
-        returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
-
         bmark_interesting = timeseries.extract_interesting_date_ranges(
             benchmark_rets, periods
         )
@@ -1185,7 +1196,9 @@ def create_capacity_tear_sheet(
             mean_volume_window=5,
             last_n_days=last_n_days,
         )
-        max_days_by_ticker_lnd.index = max_days_by_ticker_lnd.index.map(utils.format_asset)
+        max_days_by_ticker_lnd.index = max_days_by_ticker_lnd.index.map(
+            utils.format_asset
+        )
 
         print("Last {} trading days:".format(last_n_days))
         utils.print_table(
@@ -1199,14 +1212,18 @@ def create_capacity_tear_sheet(
             "Tickers with daily transactions consuming >{}% of daily bar \n"
             "all backtest:".format(trade_daily_vol_limit * 100)
         )
-        utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
+        utils.print_table(
+            llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100]
+        )
 
         llt = capacity.get_low_liquidity_transactions(
             transactions, market_data, last_n_days=last_n_days
         )
 
         print("Last {} trading days:".format(last_n_days))
-        utils.print_table(llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100])
+        utils.print_table(
+            llt[llt["max_pct_bar_consumed"] > trade_daily_vol_limit * 100]
+        )
 
     bt_starting_capital = positions.iloc[0].sum() / (1 + returns.iloc[0])
     fig, ax_capacity_sweep = plt.subplots(figsize=(14, 6))

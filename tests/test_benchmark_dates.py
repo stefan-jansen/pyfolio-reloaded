@@ -18,6 +18,11 @@ PARTIAL_OVERLAPS = {
         RETURNS[50:300],
         DATES[50:300].drop(DATES[100]),
     ),
+    "benchmark_skips_a_strategy_date": (
+        RETURNS,
+        RETURNS.drop(DATES[100]),
+        DATES.delete(100),
+    ),
 }
 
 
@@ -57,3 +62,57 @@ def test_simple_tear_sheet_accepts_strategy_longer_than_benchmark():
     tears.create_simple_tear_sheet(RETURNS, benchmark_rets=RETURNS[50:300])
 
     assert plt.get_fignums()
+
+
+def test_returns_tear_sheet_uses_shared_dates_for_rolling_volatility():
+    benchmark = RETURNS.iloc[50:] / 2
+
+    figure = tears.create_returns_tear_sheet(
+        RETURNS.iloc[:300], benchmark_rets=benchmark, return_fig=True
+    )
+
+    axes = next(
+        ax for ax in figure.axes if ax.get_title() == "Rolling volatility (6-month)"
+    )
+    strategy_volatility, benchmark_volatility = axes.lines[:2]
+    assert len(strategy_volatility.get_ydata()) == 250
+    np.testing.assert_allclose(
+        benchmark_volatility.get_ydata(), strategy_volatility.get_ydata() / 2
+    )
+
+
+def test_full_tear_sheet_stress_charts_use_shared_event_dates():
+    dates = pd.bdate_range("2014-01-01", periods=len(RETURNS), tz="UTC")
+    returns = RETURNS.set_axis(dates)
+    missing = pd.Timestamp("2014-10-13", tz="UTC")
+    benchmark = (returns.loc["2014-06-01":] / 2).drop(missing)
+
+    tears.create_full_tear_sheet(returns, benchmark_rets=benchmark)
+
+    axes = {
+        ax.get_title(): ax for num in plt.get_fignums() for ax in plt.figure(num).axes
+    }
+    assert "Apr14" not in axes
+    october = pd.bdate_range("2014-10-01", "2014-10-31", tz="UTC").drop(missing)
+    strategy_line, benchmark_line = axes["Oct14"].lines
+    np.testing.assert_allclose(
+        strategy_line.get_ydata(), (1 + returns.loc[october]).cumprod() - 1
+    )
+    np.testing.assert_allclose(
+        benchmark_line.get_ydata(), (1 + returns.loc[october] / 2).cumprod() - 1
+    )
+
+
+@pytest.mark.parametrize(
+    "create",
+    [
+        tears.create_full_tear_sheet,
+        tears.create_returns_tear_sheet,
+        tears.create_simple_tear_sheet,
+    ],
+)
+def test_tear_sheet_explains_why_disjoint_dates_cannot_be_compared(create):
+    with pytest.raises(
+        ValueError, match="strategy and benchmark must share at least one date"
+    ):
+        create(RETURNS.iloc[:200], benchmark_rets=RETURNS.iloc[200:])

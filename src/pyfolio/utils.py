@@ -403,8 +403,7 @@ def estimate_intraday(returns, positions, transactions, EOD_hour=23):
 
 def clip_returns_to_benchmark(rets, benchmark_rets):
     """
-    Drop entries from rets so that the start and end dates of rets match those
-    of benchmark_rets.
+    Keep strategy returns on dates present in the benchmark, in strategy order.
 
     Parameters
     ----------
@@ -418,18 +417,9 @@ def clip_returns_to_benchmark(rets, benchmark_rets):
     Returns
     -------
     clipped_rets : pd.Series
-        Daily noncumulative returns with index clipped to match that of
-        benchmark returns.
+        Daily noncumulative strategy returns on the shared dates.
     """
-
-    if (rets.index[0] < benchmark_rets.index[0]) or (
-        rets.index[-1] > benchmark_rets.index[-1]
-    ):
-        clipped_rets = rets[rets.index.isin(benchmark_rets.index)]
-    else:
-        clipped_rets = rets
-
-    return clipped_rets
+    return rets.loc[rets.index.isin(benchmark_rets.index)]
 
 
 def _comparable_live_start(dt, index):
