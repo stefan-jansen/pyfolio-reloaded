@@ -365,6 +365,9 @@ def create_simple_tear_sheet(
             returns, positions, transactions, slippage
         )
 
+    if benchmark_rets is not None:
+        returns = utils.clip_returns_to_benchmark(returns, benchmark_rets)
+
     always_sections = 4
     positions_sections = 4 if positions is not None else 0
     transactions_sections = 2 if transactions is not None else 0

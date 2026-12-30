@@ -425,7 +425,7 @@ def clip_returns_to_benchmark(rets, benchmark_rets):
     if (rets.index[0] < benchmark_rets.index[0]) or (
         rets.index[-1] > benchmark_rets.index[-1]
     ):
-        clipped_rets = rets[benchmark_rets.index]
+        clipped_rets = rets[rets.index.isin(benchmark_rets.index)]
     else:
         clipped_rets = rets
 
